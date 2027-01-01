@@ -363,7 +363,7 @@ RETCODE TargetFlashWrite(void* buffer, unsigned int startAddr, unsigned int endA
 	case 1:
 	{
 		unsigned short* bufptr = buffer;
-		while (++seg < endSeg) {
+		while (seg++ < endSeg) {
 			do {
 				TargetRegisterWrite(0x65, *bufptr);
 				TargetRegisterWrite(0x61, 4);
@@ -372,7 +372,7 @@ RETCODE TargetFlashWrite(void* buffer, unsigned int startAddr, unsigned int endA
 				while (TargetRegisterRead(0x62) & 0x0100)
 					if (systick_hw->csr >> 16)
 						return RET_FLASH_TIMEOUT;
-				bufptr += 2;
+				bufptr++;
 				*writeCount += 2;
 			} while (offset += 2);
 			TargetRegisterWrite(0x63, seg);
@@ -385,7 +385,7 @@ RETCODE TargetFlashWrite(void* buffer, unsigned int startAddr, unsigned int endA
 			while (TargetRegisterRead(0x62) & 0x0100)
 				if (systick_hw->csr >> 16)
 					return RET_FLASH_TIMEOUT;
-			bufptr += 2;
+			bufptr++;
 			*writeCount += 2;
 		} while ((offset += 2) <= endOffset && offset);
 		break;
@@ -393,7 +393,7 @@ RETCODE TargetFlashWrite(void* buffer, unsigned int startAddr, unsigned int endA
 	case 2:
 	{
 		unsigned char* bufptr = buffer;
-		while (++seg < endSeg) {
+		while (seg++ < endSeg) {
 			do {
 				TargetRegisterWrite(0x65, BYTEARRAY_WORD_READ_LE(bufptr, 0));
 				TargetRegisterWrite(0x61, 4);
@@ -438,7 +438,7 @@ RETCODE TargetFlashWrite(void* buffer, unsigned int startAddr, unsigned int endA
 	TargetRegisterWrite(0x63, seg);
 	TargetRegisterWrite(0x64, offset);
 	if (alignMode == 1) {
-		while (++seg < endSeg) {
+		while (seg++ < endSeg) {
 			do {
 				TargetRegisterWrite(0x61, 1);
 				if (TargetRegisterRead(0x66) != *(unsigned short*)buffer)
@@ -454,7 +454,7 @@ RETCODE TargetFlashWrite(void* buffer, unsigned int startAddr, unsigned int endA
 			buffer += 2;
 		} while ((offset += 2) <= endOffset && offset);
 	} else {
-		while (++seg < endSeg) {
+		while (seg++ < endSeg) {
 			do {
 				TargetRegisterWrite(0x61, 1);
 				if (TargetRegisterRead(0x66) != BYTEARRAY_WORD_READ_LE((unsigned char*)buffer, 0))
@@ -556,7 +556,7 @@ RETCODE TargetFlashRead(void* buffer, unsigned int startAddr, unsigned int endAd
 	switch (alignMode)
 	{
 	case 1:
-		while (++seg < endSeg) {
+		while (seg++ < endSeg) {
 			do {
 				TargetRegisterWrite(0x61, 1);
 				*(unsigned short*)buffer = TargetRegisterRead(0x66);
@@ -575,9 +575,12 @@ RETCODE TargetFlashRead(void* buffer, unsigned int startAddr, unsigned int endAd
 			TargetRegisterWrite(0x61, 1);
 			*(unsigned char*)buffer = TargetRegisterRead(0x66) >> 8;
 			buffer++;
-			if (!(offset += 2)) seg++;
+			if (!(offset += 2)) {
+				if (++seg > endSeg) break;
+				TargetRegisterWrite(0x63, seg);
+			}
 		}
-		while (++seg < endSeg) {
+		while (seg++ < endSeg) {
 			do {
 				TargetRegisterWrite(0x61, 1);
 				unsigned short data = TargetRegisterRead(0x66);
@@ -586,12 +589,13 @@ RETCODE TargetFlashRead(void* buffer, unsigned int startAddr, unsigned int endAd
 			} while (offset += 2);
 			TargetRegisterWrite(0x63, seg);
 		}
-		do {
+		while (offset < endOffset) {
 			TargetRegisterWrite(0x61, 1);
 			unsigned short data = TargetRegisterRead(0x66);
 			BYTEARRAY_WORD_WRITE_LE((unsigned char*)buffer, 0, data);
 			buffer += 2;
-		} while ((offset += 2) < endOffset && offset);
+			if (!(offset += 2)) break;
+		}
 		if (!(endOffset & 1)) {
 			TargetRegisterWrite(0x61, 1);
 			*(unsigned char*)buffer = (unsigned char)TargetRegisterRead(0x66);
@@ -704,7 +708,7 @@ RETCODE TargetDataFlashWrite(void* buffer, unsigned int startAddr, unsigned int 
 	switch (alignMode)
 	{
 	case 1:
-		while (++seg < endSeg) {
+		while (seg < endSeg) {
 			do {
 				unsigned short data = *(unsigned short*)buffer;
 				TargetDataFlashWordWrite(seg, offset, data);
@@ -719,6 +723,7 @@ RETCODE TargetDataFlashWrite(void* buffer, unsigned int startAddr, unsigned int 
 				buffer += 2;
 				*writeCount += 2;
 			} while (offset += 2);
+			seg++;
 		}
 		do {
 			unsigned short data = *(unsigned short*)buffer;
@@ -748,9 +753,9 @@ RETCODE TargetDataFlashWrite(void* buffer, unsigned int startAddr, unsigned int 
 				return RET_FLASH_VERIFY_FAILURE;
 #endif
 			buffer++;
-			if (!(offset += 2)) seg++;
+			if (!(offset += 2) && ++seg > endSeg) break;
 		}
-		while (++seg < endSeg) {
+		while (seg < endSeg) {
 			do {
 				unsigned short data = BYTEARRAY_WORD_READ_LE((unsigned char*)buffer, 0);
 				TargetDataFlashWordWrite(seg, offset, data);
@@ -765,8 +770,9 @@ RETCODE TargetDataFlashWrite(void* buffer, unsigned int startAddr, unsigned int 
 				buffer += 2;
 				*writeCount += 2;
 			} while (offset += 2);
+			seg++;
 		}
-		do {
+		while (offset < endOffset) {
 			unsigned short data = BYTEARRAY_WORD_READ_LE((unsigned char*)buffer, 0);
 			TargetDataFlashWordWrite(seg, offset, data);
 			systick_hw->cvr = 0;
@@ -779,7 +785,8 @@ RETCODE TargetDataFlashWrite(void* buffer, unsigned int startAddr, unsigned int 
 #endif
 			buffer += 2;
 			*writeCount += 2;
-		} while ((offset += 2) < endOffset && offset);
+			if (!(offset += 2)) break;
+		}
 		if (!(endOffset & 1)) {
 			unsigned short data = (TargetDataFlashWordRead(seg, offset) & 0xFF00) | *(unsigned char*)buffer;
 			TargetDataFlashWordWrite(seg, offset, data);
@@ -822,9 +829,9 @@ RETCODE TargetDataFlashFill(unsigned int startAddr, unsigned int endAddr, int al
 		while (TargetRegisterRead(0x62) & 0x0100)
 			if (systick_hw->csr >> 16)
 				return RET_FLASH_TIMEOUT;
-		if (!(offset += 2)) seg++;
+		if (!(offset += 2) && ++seg > endSeg) goto data_flash_fill_end;
 	}
-	while (++seg < endSeg) {
+	while (seg < endSeg) {
 		do {
 			TargetDataFlashWordWrite(seg, offset, FillData);
 			systick_hw->cvr = 0;
@@ -832,14 +839,16 @@ RETCODE TargetDataFlashFill(unsigned int startAddr, unsigned int endAddr, int al
 				if (systick_hw->csr >> 16)
 					return RET_FLASH_TIMEOUT;
 		} while (offset += 2);
+		seg++;
 	}
-	do {
+	while (offset < endOffset) {
 		TargetDataFlashWordWrite(seg, offset, FillData);
 		systick_hw->cvr = 0;
 		while (TargetRegisterRead(0x62) & 0x0100)
 			if (systick_hw->csr >> 16)
 				return RET_FLASH_TIMEOUT;
-	} while ((offset += 2) < endOffset && offset);
+		if (!(offset += 2)) break;
+	}
 	if (!(endOffset & 1)) {
 		TargetDataFlashWordWrite(seg, offset, (TargetDataFlashWordRead(seg, offset) & 0xFF00) | (unsigned char)FillData);
 		systick_hw->cvr = 0;
@@ -847,6 +856,7 @@ RETCODE TargetDataFlashFill(unsigned int startAddr, unsigned int endAddr, int al
 			if (systick_hw->csr >> 16)
 				return RET_FLASH_TIMEOUT;
 	}
+data_flash_fill_end:
 #if FLASH_ENABLE_WRITE_VERIFY
 	seg = (startAddr >> 16) & 0xFF;
 	offset = startAddr & 0xFFFE;
@@ -857,25 +867,31 @@ RETCODE TargetDataFlashFill(unsigned int startAddr, unsigned int endAddr, int al
 		TargetRegisterWrite(0x61, 1);
 		if ((TargetRegisterRead(0x66) ^ FillData) >> 8)
 			return RET_FLASH_VERIFY_FAILURE;
-		if (!(offset += 2)) seg++;
+		if (!(offset += 2)) {
+			if (++seg > endSeg) goto data_flash_fill_verify_end;
+			TargetRegisterWrite(0x63, seg);
+		}
 	}
-	while (++seg < endSeg) {
+	while (seg < endSeg) {
 		do {
 			TargetRegisterWrite(0x61, 1);
 			if (TargetRegisterRead(0x66) != FillData)
 				return RET_FLASH_VERIFY_FAILURE;
 		} while (offset += 2);
+		TargetRegisterWrite(0x63, ++seg);
 	}
-	do {
+	while (offset < endOffset) {
 		TargetRegisterWrite(0x61, 1);
 		if (TargetRegisterRead(0x66) != FillData)
 			return RET_FLASH_VERIFY_FAILURE;
-	} while ((offset += 2) < endOffset && offset);
+		if (!(offset += 2)) break;
+	}
 	if (!(endOffset & 1)) {
 		TargetRegisterWrite(0x61, 1);
 		if ((TargetRegisterRead(0x66) ^ FillData) & 0xFF)
 			return RET_FLASH_VERIFY_FAILURE;
 	}
+data_flash_fill_verify_end:
 #endif
 	TargetRegisterWrite(0x60, 0);
 	TargetRegisterWrite(0x61, 0);
@@ -902,7 +918,7 @@ RETCODE TargetDataMemoryWrite(void* buffer, unsigned int startAddr, unsigned int
 	{
 	case 1:
 		offset = startAddr & 0xFFFE;
-		size = endAddr - startAddr + 2;
+		size = (endAddr - startAddr + 2) & ~1;
 		SAFE_EXEC_INSTRUCTION(0xF00C, offset);
 		do {
 			unsigned short data = *(unsigned short*)buffer;
@@ -953,7 +969,7 @@ RETCODE TargetDataMemoryWrite(void* buffer, unsigned int startAddr, unsigned int
 				SAFE_EXEC_INSTRUCTION(0xE300 | seg, 0x9051);
 			}
 			buffer++;
-			*writeCount++;
+			(*writeCount)++;
 			if (!(++offset)) seg++;
 		} while (--size);
 		return RET_SUCC;
@@ -970,7 +986,7 @@ RETCODE TargetDataMemoryRead(void* buffer, unsigned int startAddr, unsigned int 
 	{
 	case 1:
 		offset = startAddr & 0xFFFE;
-		size = endAddr - startAddr + 2;
+		size = (endAddr - startAddr + 2) & ~1;
 		SAFE_EXEC_INSTRUCTION(0xF00C, offset);
 		TargetRegisterWrite(2, 0xE300 | seg);
 		TargetRegisterWrite(3, 0x9052);
@@ -1025,7 +1041,7 @@ RETCODE TargetDataMemoryFill(unsigned int startAddr, unsigned int endAddr, int a
 	{
 	case 1:
 		offset = startAddr & 0xFFFE;
-		size = endAddr - startAddr + 2;
+		size = (endAddr - startAddr + 2) & ~1;
 		SAFE_EXEC_INSTRUCTION(0xF00C, offset);
 		SAFE_EXEC_INSTRUCTION(FillWord & 0xFF, 0x0100 | (FillWord >> 8));
 		TargetRegisterWrite(2, 0xE300 | seg);
@@ -1421,7 +1437,7 @@ RETCODE Cmd0500_MemoryWrite(void) {
 			switch (alignMode)
 			{
 			case 1:
-				startAddr &= 0xFFFE;
+				startAddr &= ~1;
 				endAddr = startAddr + 2 * size - 1;
 				break;
 			case 2:
@@ -1683,7 +1699,7 @@ RETCODE Cmd0510_MemoryRead(void) {
 			unsigned short size = BYTEARRAY_WORD_READ_BE(ReceivePacket.payload, 8);
 			int alignMode = ReceivePacket.payload[10];
 			if (alignMode == 1) {
-				startAddr &= 0xFFFE;
+				startAddr &= ~1;
 				size <<= 1;
 			} else if (alignMode != 2) {
 				return RET_INVALID_PARAM;
@@ -2103,7 +2119,6 @@ RETCODE Cmd1212_FlashBlockErase(void) {
 				break;
 			blockIdx++;
 		}
-		addr = targetInfo.CodeBlocks[blockIdx].BlockStartAddr;
 		RETCODE retcode = TargetFlashBlockErase(addr);
 		if (retcode != RET_SUCC) {
 			DisableVPP();
